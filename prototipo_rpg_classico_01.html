@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Projeto RPG — Protótipo 0.1</title>
+<style>
+:root{--bg:#101820;--panel:#1d2a35;--line:#344957;--text:#f3f6f8;--muted:#b6c4cc;--gold:#f2c66d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui, sans-serif}
+main{max-width:760px;margin:auto;padding:14px}
+h1{font-size:21px;margin:2px 0 4px}p{color:var(--muted);margin:4px 0 12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.stat{font-size:13px;color:var(--muted)}.stat b{color:var(--text)}
+#map{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;max-width:450px;margin:10px auto}
+.tile{aspect-ratio:1;border-radius:5px;background:#477c50;display:grid;place-items:center;font-size:clamp(15px,4vw,24px);border:1px solid #315b3a}
+.tree{background:#28583c}.water{background:#347a9c}.path{background:#b59a64}.grass{background:#477c50}.house{background:#866b53}
+.player{outline:3px solid #ffe28a;outline-offset:-3px}
+button{background:#315b75;color:white;border:0;border-radius:9px;padding:10px 13px;font-weight:650;font-size:14px}
+button:active{transform:scale(.97)}button:disabled{opacity:.4}
+.controls{display:grid;grid-template-columns:repeat(3,54px);gap:5px;justify-content:center;margin:10px}
+.controls button{height:46px;padding:0;font-size:20px}
+#log{height:120px;overflow:auto;font-size:13px;color:var(--muted);line-height:1.5}
+.bar{height:9px;background:#101820;border-radius:8px;overflow:hidden;margin-top:5px}.fill{height:100%;background:#64c78b;width:100%}
+.badge{color:var(--gold);font-weight:700}
+@media(min-width:600px){.layout{display:grid;grid-template-columns:1.1fr .9fr;gap:10px;align-items:start}}
+</style>
+</head>
+<body><main>
+<h1>Projeto RPG — Protótipo 0.1</h1>
+<p>Primeiro teste jogável: RPG clássico 2D com visão de cima. Protótipo original, ainda sem os mapas/dados oficiais do PokeTrue.</p>
+<div class="row panel">
+ <span class="stat">Treinador: <b id="trainer">Aventureiro</b></span>
+ <span class="stat">Nível <b id="level">1</b></span>
+ <span class="stat">XP <b id="xp">0/30</b></span>
+ <span class="stat">Moedas <b id="coins">0</b></span>
+</div>
+<div class="layout">
+<section class="panel">
+ <div class="row"><b>🌿 Hunt Inicial</b><span class="stat">Use as setas ou os botões</span></div>
+ <div id="map" aria-label="Mapa do jogo"></div>
+ <div class="controls">
+  <span></span><button onclick="move(0,-1)" aria-label="Cima">▲</button><span></span>
+  <button onclick="move(-1,0)" aria-label="Esquerda">◀</button>
+  <button onclick="move(0,1)" aria-label="Baixo">▼</button>
+  <button onclick="move(1,0)" aria-label="Direita">▶</button>
+ </div>
+ <div class="stat">Posição: <b id="pos">4,4</b> · Pokémon visíveis no mapa podem ser selecionados.</div>
+</section>
+<section>
+ <div class="panel">
+  <div class="row"><b>⚔️ Caça automática</b><span class="badge" id="status">Aguardando</span></div>
+  <p id="encounter">Toque/clique em um Pokémon visível no mapa para selecioná-lo.</p>
+  <div class="row"><span class="stat">HP da criatura</span><b id="enemyhp">—</b></div>
+  <div class="bar"><div id="enemybar" class="fill" style="width:0%"></div></div>
+  <div class="row" style="margin-top:12px"><button id="hunt" onclick="toggleHunt()">Iniciar caça</button><button onclick="rest()">Recuperar</button><button onclick="buyPotion()">Comprar poção (5)</button></div>
+ </div>
+ <div class="panel">
+  <b>🎒 Inventário</b>
+  <p id="inventory">Poções: 1 · Fragmentos: 0</p>
+  <b>📘 Registro</b><p id="dex">Criaturas encontradas: 0 · Capturadas: 0</p>
+ </div>
+ <div class="panel"><b>📜 Acontecimentos</b><div id="log">Bem-vindo! Os Pokémon já aparecem no mapa. Toque em um deles para selecioná-lo como alvo.</div></div>
+</section>
+</div>
+<div class="panel stat">Protótipo experimental. O mapa agora inclui Centro Pokémon 🏥, Loja Pokémon 🏪 e Casa 🏠. Os nomes, probabilidades, mapas, níveis e drops são provisórios e não representam tabelas oficiais do PokeTrue ou PokeAlliance.</div>
+</main>
+<script>
+const W=9,H=9;
+const layout=[
+"TTTTTTTTT",
+"T..c.s..T",
+"T.......T",
+"T..ppp..T",
+"T.g...g.T",
+"T..pp..T",
+"T...h..T",
+"T.......T",
+"TTTTTTTTT"
+];
+let x=4,y=4,level=1,xp=0,coins=0,hp=30,potions=1,fragments=0,found=0,caught=0;
+let hunting=false,enemy=null,enemyHP=0,enemyMax=0,turn=null;
+let wilds=[
+ {id:1,x:2,y:4,name:'Broto Selvagem',emoji:'🌱',hp:12,xp:9,coin:2},
+ {id:2,x:6,y:4,name:'Raposa Ígnea',emoji:'🦊',hp:16,xp:12,coin:3},
+ {id:3,x:4,y:6,name:'Besouro Folha',emoji:'🐛',hp:10,xp:8,coin:2}
+];
+let selectedWildId=null;
+const $=id=>document.getElementById(id);
+function log(s){$('log').innerHTML=s+'<br>'+ $('log').innerHTML}
+function tileAt(a,b){return layout[b][a]}
+function render(){
+ $('map').innerHTML='';
+ for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+  let t=tileAt(i,j),d=document.createElement('div');d.className='tile '+(t==='T'?'tree':t==='p'?'path':(t==='c'||t==='s'||t==='h')?'house':'grass');
+  const wild=wilds.find(w=>w.x===i&&w.y===j);
+  d.textContent=(i===x&&j===y)?'🧍':wild?wild.emoji:t==='T'?'🌳':t==='p'?'🟫':t==='c'?'🏥':t==='s'?'🏪':t==='h'?'🏠':'🌿';
+  if(i===x&&j===y)d.classList.add('player');
+  if(wild){d.style.cursor='pointer';d.title=wild.name; if(wild.id===selectedWildId)d.style.outline='3px solid #f2c66d';d.onclick=()=>selectWild(wild.id);}
+  $('map').appendChild(d);
+ }
+ $('pos').textContent=(x+1)+','+(y+1);update();
+}
+function update(){
+ $('level').textContent=level;$('xp').textContent=xp+'/'+(level*30);$('coins').textContent=coins;
+ $('inventory').textContent=`Poções: ${potions} · Fragmentos: ${fragments}`;
+ $('dex').textContent=`Criaturas encontradas: ${found} · Capturadas: ${caught}`;
+ $('hunt').textContent=hunting?'Parar caça':'Iniciar caça';
+ $('enemyhp').textContent=enemy?enemyHP+'/'+enemyMax:'—';
+ $('enemybar').style.width=enemy?(enemyHP/enemyMax*100)+'%':'0%';
+}
+function move(dx,dy){
+ if(hunting)return log('Pare a caça antes de caminhar.');
+ let nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H||tileAt(nx,ny)==='T')return;
+ x=nx;y=ny;render();
+ if(tileAt(x,y)==='c'){$('encounter').textContent='Centro Pokémon: seus Pokémon foram recuperados!';$('status').textContent='Centro Pokémon';log('Você visitou o Centro Pokémon e recuperou sua equipe.');}
+ if(tileAt(x,y)==='s'){$('encounter').textContent='Loja Pokémon: loja demonstrativa. Poções custam 5 moedas.';$('status').textContent='Loja Pokémon';log('Você chegou à Loja Pokémon.');}
+ if(tileAt(x,y)==='h'){$('encounter').textContent='Sua casa: espaço pessoal em desenvolvimento.';$('status').textContent='Casa';log('Você chegou à sua casa.');}
+}
+function selectWild(id){
+ if(hunting)return log('Pare a caça antes de trocar o alvo.');
+ const w=wilds.find(v=>v.id===id);if(!w)return;
+ selectedWildId=id;enemy=w;enemyMax=w.hp+Math.floor(level*2);enemyHP=enemyMax;
+ $('encounter').textContent=w.emoji+' '+w.name+' selecionado no mapa. Inicie a caça para atacar.';
+ $('status').textContent='Alvo selecionado';render();update();
+ log(w.name+' foi selecionado como alvo no mapa.');
+}
+function toggleHunt(){
+ hunting=!hunting;
+ if(hunting){$('status').textContent='Caçando';log('Caça automática iniciada.');turn=setInterval(battle,1100)}
+ else{clearInterval(turn);$('status').textContent=enemy?'Encontro':'Aguardando';log('Caça interrompida.')}
+ update();
+}
+function battle(){
+ if(!enemy){toggleHunt();log('Selecione um Pokémon visível no mapa para continuar.');return}
+ let damage=5+Math.floor(Math.random()*4)+level;
+ enemyHP-=damage;log('Seu companheiro causou '+damage+' de dano em '+enemy.name+'.');
+ if(enemyHP<=0){
+  let defeated=enemy;coins+=defeated.coin;xp+=defeated.xp;
+  if(Math.random()<.28){fragments++;log('Drop automático: +1 fragmento.')}
+  if(Math.random()<.24){caught++;log('✨ Captura automática de '+defeated.name+'!')}
+  log(defeated.name+' foi derrotado. +'+defeated.xp+' XP e +'+defeated.coin+' moedas.');
+  wilds=wilds.filter(w=>w.id!==defeated.id);
+  enemy=null;selectedWildId=null;hunting=false;clearInterval(turn);
+  $('encounter').textContent='Alvo derrotado! Outro Pokémon aparecerá neste ponto do mapa em breve.';
+  $('status').textContent='Alvo derrotado';
+  setTimeout(()=>{wilds.push({...defeated,hp:Math.max(8,defeated.hp),id:Date.now()});render();log(defeated.name+' reapareceu no mapa.');},4500);
+  while(xp>=level*30){xp-=level*30;level++;log('Subiu para o nível '+level+'!')}
+ }
+ render();update();
+}
+function rest(){if(potions>0&&hp<30){potions--;hp=30;log('Você usou uma poção.')}else log('Você não precisa recuperar HP agora.');update()}
+function buyPotion(){if(coins>=5){coins-=5;potions++;log('Você comprou uma poção por 5 moedas.')}else log('Moedas insuficientes: a poção custa 5 moedas.');update()}
+document.addEventListener('keydown',e=>{let m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(m[e.key]){e.preventDefault();move(...m[e.key])}});
+render();
+</script></body></html>
